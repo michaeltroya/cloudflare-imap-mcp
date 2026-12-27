@@ -34,7 +34,8 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - id: address
-        run: sed -n 's/.*"PUBLIC_URL": "\(.*\)".*/url=\1\/mcp/p' wrangler.jsonc >> "$GITHUB_OUTPUT"
+        run: |
+          sed -n 's/.*"PUBLIC_URL": "\(.*\)".*/url=\1\/mcp/p' wrangler.jsonc >> "$GITHUB_OUTPUT"
       - run: pnpm run deploy
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
