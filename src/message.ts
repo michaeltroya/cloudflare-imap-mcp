@@ -1,5 +1,5 @@
 import { convert } from 'html-to-text'
-import type { MessageStructureObject } from 'imapflow'
+import type { MessageEnvelopeObject, MessageStructureObject } from 'imapflow'
 import MailComposer from 'nodemailer/lib/mail-composer'
 
 export type Part = { part: string; filename?: string; type: string; size?: number }
@@ -33,11 +33,36 @@ export function messageParts(root: MessageStructureObject) {
 export const htmlToText = (html: string) =>
   convert(html, {
     wordwrap: false,
+    // Emails nested deeper than this are broken or built to crash the reader.
+    limits: { maxDepth: 200, maxChildNodes: 5000 },
     selectors: [
       { selector: 'img', format: 'skip' },
       { selector: 'a', options: { hideLinkHrefIfSameAsText: true } },
     ],
   })
+
+/** Works out who a reply goes to. Never includes the mailbox owner. */
+export function replyRecipients(
+  envelope: MessageEnvelopeObject,
+  self: string,
+  replyAll: boolean,
+) {
+  const seen = new Set([self.toLowerCase()])
+  const others = (list: MessageEnvelopeObject['from']) =>
+    (list ?? []).flatMap(({ address }) => {
+      if (!address || seen.has(address.toLowerCase())) return []
+      seen.add(address.toLowerCase())
+      return [address]
+    })
+  // Replying to an email you sent goes to its recipients, as mail apps do.
+  const sentBySelf = envelope.from?.some(
+    ({ address }) => address?.toLowerCase() === self.toLowerCase(),
+  )
+  const to = sentBySelf ? others(envelope.to) : others(envelope.replyTo)
+  if (!sentBySelf && !to.length) to.push(...others(envelope.from))
+  if (!sentBySelf && replyAll) to.push(...others(envelope.to))
+  return { to, cc: replyAll ? others(envelope.cc) : [] }
+}
 
 export type DraftFields = {
   from: string

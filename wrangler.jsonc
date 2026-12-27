@@ -6,11 +6,14 @@
   "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
   "workers_dev": true,
   "preview_urls": false,
-  "observability": { "enabled": true },
+  // Request logs are off because sign-in addresses contain one-time codes.
+  "observability": { "enabled": true, "logs": { "invocation_logs": false } },
   "vars": {
     "PUBLIC_URL": "https://email-mcp.your-subdomain.workers.dev",
     "ACCESS_TEAM_URL": "https://your-team.cloudflareaccess.com",
     "IMAP_HOST": "imap.example.com",
+    // Change this to disconnect every app.
+    "SIGN_IN_VERSION": "1",
   },
   "kv_namespaces": [{ "binding": "OAUTH_KV" }],
 }

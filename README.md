@@ -116,7 +116,9 @@ Read this before you connect an important inbox.
 - **Protect your Cloudflare account.** Anyone who can edit your Workers can get your mailbox password. Turn on two-factor login.
 - **Only click Allow if you started it.** The page shows which app is asking and where access will go.
 
-**To cut off access,** delete the app password at your mail provider. Every connected app stops working right away.
+**To cut off access right away,** delete the app password at your mail provider. Then change `SIGN_IN_VERSION` in `wrangler.jsonc` and deploy, which disconnects every app. Do both before you add a new password, or apps that were already connected will work again.
+
+**If your mail server sends anything placed in a certain folder,** do not use this with it. A few servers can be set up that way. Moving emails to a folder named Outbox is blocked, but the folder can have another name.
 
 Found a security problem? Please [report it privately](https://github.com/michaeltroya/cloudflare-imap-mcp/security/advisories/new) instead of opening an issue.
 
