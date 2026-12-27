@@ -1,0 +1,22 @@
+version: 2
+updates:
+  - package-ecosystem: npm # covers pnpm via pnpm-lock.yaml
+    directory: /
+    schedule:
+      interval: weekly
+    # Skips brand new releases, which is when a hijacked package is most likely to be caught.
+    cooldown:
+      default-days: 7
+    groups:
+      minor-and-patch:
+        update-types: [minor, patch]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns: ['*']
