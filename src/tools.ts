@@ -22,8 +22,13 @@ const run = async (work: () => Promise<object>) => {
     }
   } catch (error) {
     // The mail server's own words, such as "Mailbox doesn't exist", help the agent recover.
-    const { message, responseText } = error as Error & { responseText?: string }
-    if (!(error instanceof mail.MailError)) console.error('Mail error', message)
+    const { message, responseText, code } = error as Error & {
+      responseText?: string
+      code?: string
+    }
+    // Only the code is logged, because the server's reply can quote the request.
+    if (!(error instanceof mail.MailError))
+      console.error('Mail error', code ?? 'unknown')
     return {
       isError: true,
       content: [{ type: 'text' as const, text: responseText ?? message }],

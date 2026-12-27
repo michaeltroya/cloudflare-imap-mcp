@@ -10,7 +10,7 @@ import type { Env } from './env'
 import { scopes, signIn } from './sign-in'
 import { registerTools } from './tools'
 
-const { PUBLIC_URL, ALLOWED_EMAIL } = env as unknown as Env
+const { PUBLIC_URL, ALLOWED_EMAIL, SIGN_IN_VERSION } = env as unknown as Env
 
 const mcp = createMcpHandler(() => {
   const server = new McpServer({ name: 'email', version: '0.1.0' })
@@ -22,10 +22,16 @@ export default new OAuthProvider<Env>({
   apiRoute: '/mcp',
   apiHandler: {
     fetch(request: Request, env: Env, ctx: ExecutionContext) {
-      const { auth, props } = ctx as OAuthResourceContext<{ email: string }>
+      const { auth, props } = ctx as OAuthResourceContext<{
+        email: string
+        version?: string
+      }>
       if (!auth.scope.includes('mail')) return insufficientScope(auth, ['mail'])
-      // Changing ALLOWED_EMAIL cuts off tokens issued to the old address.
-      if (props.email !== ALLOWED_EMAIL?.trim().toLowerCase())
+      // Changing either setting cuts off every app that is already connected.
+      if (
+        props.email !== ALLOWED_EMAIL?.trim().toLowerCase() ||
+        (props.version ?? '1') !== SIGN_IN_VERSION
+      )
         return new Response('Forbidden', { status: 403 })
       return mcp(request, env, ctx)
     },

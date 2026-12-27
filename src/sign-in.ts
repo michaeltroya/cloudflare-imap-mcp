@@ -35,6 +35,7 @@ const consentPage = (details: ConsentDescription, handle: string) => {
   const name = escapeHtml(details.clientName)
   return page(`<h1>Let ${name} use your email?</h1>
 <p>It will be able to read all your mail, write drafts, and move or flag emails. It cannot send or permanently delete.</p>
+<p>It stays connected for up to 30 days, then asks you to sign in again.</p>
 <p>${
     details.clientDomain
       ? `Published by <strong>${escapeHtml(details.clientDomain)}</strong>.`
@@ -137,8 +138,10 @@ const signedInEmail = async (env: Env, code: string, verifier: string) => {
       issuer: accessUrl(env),
       audience: env.ACCESS_CLIENT_ID,
       algorithms: ['RS256'],
+      requiredClaims: ['exp'],
     },
   )
+  if (payload.email_verified === false) return ''
   return String(payload.email ?? '').toLowerCase()
 }
 
@@ -159,7 +162,7 @@ const callback = async (request: Request, env: Env) => {
     userId: email,
     metadata: {},
     scope: resumed.request.scope,
-    props: { email },
+    props: { email, version: env.SIGN_IN_VERSION },
   })
   return redirect(redirectTo, resumed.headers)
 }
@@ -183,7 +186,8 @@ export const signIn = {
           : failed(error.description, 400)
       if (error instanceof CimdFetchError)
         return failed('This app could not be verified.', 400)
-      console.error('Sign-in failed', error)
+      // The full error can contain the signed-in person's details.
+      console.error('Sign-in failed', (error as Error).name)
       return failed('Sign-in could not be completed.', 500)
     }
   },

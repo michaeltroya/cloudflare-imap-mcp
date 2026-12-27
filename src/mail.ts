@@ -6,7 +6,13 @@ import {
   type SearchObject,
 } from 'imapflow'
 import type { Env } from './env'
-import { buildDraft, htmlToText, messageParts, type Part } from './message'
+import {
+  buildDraft,
+  htmlToText,
+  messageParts,
+  replyRecipients,
+  type Part,
+} from './message'
 
 const config = env as unknown as Env
 const MAX_PART_BYTES = 300_000
@@ -54,6 +60,26 @@ const inFolder = <T>(
       lock.release()
     }
   })
+
+/**
+ * Without either extension, a move ends in a plain EXPUNGE, which permanently
+ * deletes every message in the folder that any mail app has marked as deleted.
+ */
+const requireSafeMove = ({ capabilities }: ImapFlow) => {
+  if (!['MOVE', 'UIDPLUS'].some((name) => capabilities.has(name)))
+    throw new MailError('This mail server cannot move emails safely.')
+}
+
+/** IMAP ignores unknown uids, so a change to a missing email looks like a success. */
+// shortcut: uids are not checked against UIDVALIDITY, add it if a provider rebuilds folders.
+const requireEmails = async (client: ImapFlow, uids: number[]) => {
+  const found = await client.search({ uid: uids.join(',') }, { uid: true })
+  const missing = uids.filter((uid) => !found || !found.includes(uid))
+  if (missing.length)
+    throw new MailError(
+      `Nothing was changed. No longer in this folder: ${missing.join(', ')}. Search again.`,
+    )
+}
 
 const addresses = (list?: MessageAddressObject[]) =>
   (list ?? []).map(({ name, address }) =>
@@ -157,7 +183,12 @@ export const readEmail = (folder: string, uid: number) =>
     // Some senders include an empty plain-text version.
     if (!body.trim() && parts.html) {
       used = parts.html
-      body = htmlToText(await partText(client, uid, parts.html))
+      const html = await partText(client, uid, parts.html)
+      try {
+        body = htmlToText(html)
+      } catch {
+        throw new MailError('This email is badly formed and could not be read.')
+      }
     }
     return {
       folder,
@@ -195,7 +226,11 @@ const saveDraft = async (
     ['\\Draft', '\\Seen'],
   )
   if (!saved) throw new MailError('The mail server did not save the draft.')
-  return { folder, uid: saved.uid }
+  // Without UIDPLUS the uid is a guess, and could point at someone else's draft.
+  return {
+    folder,
+    uid: client.capabilities.has('UIDPLUS') ? saved.uid : undefined,
+  }
 }
 
 export type DraftInput = {
@@ -215,7 +250,8 @@ export const createDraft = ({ body, ...fields }: DraftInput) =>
   )
 
 const threadReferences = (message: FetchMessageObject) =>
-  (message.headers?.toString() ?? '').match(/<[^<>\s]+>/g) ?? []
+  (message.headers?.toString() ?? '').match(/<[^<>\s]+>/g) ??
+  (message.envelope?.inReplyTo ? [message.envelope.inReplyTo] : [])
 
 export const createReplyDraft = (
   folder: string,
@@ -226,24 +262,11 @@ export const createReplyDraft = (
   inFolder(folder, true, async (client) => {
     const message = await find(client, uid)
     const { envelope } = message
-    const self = config.MAIL_USER.toLowerCase()
-    const others = (list: string[]) =>
-      list.filter((address) => address.toLowerCase() !== self)
-    const sender = plainAddresses(
-      envelope?.replyTo?.length ? envelope.replyTo : envelope?.from,
+    const { to, cc } = replyRecipients(
+      envelope ?? {},
+      config.MAIL_USER,
+      replyAll,
     )
-    // Replying to an email you sent goes to its recipients, as mail apps do.
-    const ownEmail = !others(sender).length
-    const originalTo = others(plainAddresses(envelope?.to))
-    const to = [
-      ...new Set([
-        ...(ownEmail ? [] : sender),
-        ...(ownEmail || replyAll ? originalTo : []),
-      ]),
-    ]
-    const cc = replyAll
-      ? others(plainAddresses(envelope?.cc)).filter((a) => !to.includes(a))
-      : []
     const subject = envelope?.subject ?? ''
     const saved = await saveDraft(
       client,
@@ -264,15 +287,15 @@ export const createReplyDraft = (
 
 export const updateDraft = (uid: number, { body, ...changes }: DraftInput) =>
   withMail(async (client) => {
+    requireSafeMove(client)
     const drafts = await specialFolder(client, 'Drafts')
     const trash = await specialFolder(client, 'Trash')
     const lock = await client.getMailboxLock(drafts)
     try {
       const old = await find(client, uid)
-      if (
-        old.bodyStructure &&
-        messageParts(old.bodyStructure).attachments.length
-      )
+      if (!old.flags?.has('\\Draft') || !old.envelope || !old.bodyStructure)
+        throw new MailError('This is not a draft that can be edited safely.')
+      if (messageParts(old.bodyStructure).attachments.length)
         throw new MailError(
           'This draft has attachments, which would be lost. Edit it in your mail app, or create a new draft.',
         )
@@ -300,6 +323,7 @@ export const flagEmails = (
   { read, starred }: { read?: boolean; starred?: boolean },
 ) =>
   inFolder(folder, false, async (client) => {
+    await requireEmails(client, uids)
     const range = uids.join(',')
     const set = async (flag: string, on?: boolean) => {
       if (on === undefined) return
@@ -315,6 +339,11 @@ export const flagEmails = (
 
 export const moveEmails = (folder: string, uids: number[], to: string) =>
   inFolder(folder, false, async (client) => {
+    requireSafeMove(client)
+    // Some servers send whatever lands in their Outbox.
+    if (/(^|[/.])outbox$/i.test(to))
+      throw new MailError('Moving emails to an Outbox is not allowed.')
+    await requireEmails(client, uids)
     const moved = await client.messageMove(uids.join(','), to, { uid: true })
     if (!moved)
       throw new MailError(
