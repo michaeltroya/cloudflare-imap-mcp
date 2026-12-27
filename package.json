@@ -1,0 +1,28 @@
+{
+  "name": "cloudflare-imap-mcp",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "node --test src/message.test.ts",
+    "deploy": "pnpm typecheck && wrangler deploy"
+  },
+  "dependencies": {
+    "@cloudflare/workers-oauth-provider": "^1.5.0",
+    "@modelcontextprotocol/server": "^2.6.0",
+    "agents": "^0.38.1",
+    "html-to-text": "^10.0.1",
+    "imapflow": "^2.15.2",
+    "jose": "^6.3.1",
+    "nodemailer": "^11.4.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261223.1",
+    "@types/html-to-text": "^9.0.4",
+    "@types/node": "^26.6.12",
+    "typescript": "^7.1.2",
+    "wrangler": "^4.177.0"
+  },
+  "packageManager": "pnpm@12.31.0"
+}
